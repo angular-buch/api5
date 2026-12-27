@@ -44,7 +44,13 @@ npm run typecheck
 npm test
 ```
 
-Pushes to `main` run these checks and publish the sources to `book-monkey5/api5-build`, from where Koyeb deploys the server.
+Pushes to `main` run these checks, build the image from the `Dockerfile` and publish it to `ghcr.io/angular-buch/api5`. Koyeb runs the tag `latest` and picks up a new image with the next redeploy.
+
+The image also runs locally:
+
+```
+docker run --rm -e PORT=3000 -p 3000:3000 ghcr.io/angular-buch/api5
+```
 
 # License
 
