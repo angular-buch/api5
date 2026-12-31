@@ -219,7 +219,14 @@ test('refuses new books when the store is full', async () => {
 
 test('serves start page and Swagger UI', async () => {
   assert.match(await (await fetch(base)).text(), /BookMonkey 5 API/);
-  assert.equal((await fetch(`${base}/swagger-ui/`)).status, 200);
+  assert.match(await (await fetch(base)).text(), /"style\.css\?v=[0-9a-f]{8}"/);
+  const swagger = await (await fetch(`${base}/swagger-ui/`)).text();
+  const files = [...swagger.matchAll(/"([^"]+\.(?:css|js)[^"]*)"/g)].map(([, url]) => url);
+  assert.equal(files.length, 5);
+  for (const url of files) {
+    assert.match(url, /\?v=[0-9a-f]{8}$/);
+    assert.equal((await fetch(new URL(url, `${base}/swagger-ui/`))).status, 200, url);
+  }
   assert.equal((await fetch(`${base}/swagger-ui/LICENSE`)).headers.get('content-type'), 'application/octet-stream');
   assert.equal((await fetch(`${base}/images/unknown.png`)).status, 404);
 });
