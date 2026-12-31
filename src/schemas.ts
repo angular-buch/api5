@@ -36,7 +36,7 @@ const NotificationSchema = z.object({
     description: 'A DOMHighResTimeStamp as defined here https://www.w3.org/TR/hr-time-2/#dom-domhighrestimestamp'
   }),
   keys: z.object({}).meta({
-    description: 'An Object which contains neccessary keys, see: https://www.w3.org/TR/push-api/#dom-pushencryptionkeyname',
+    description: 'An Object which contains necessary keys, see: https://www.w3.org/TR/push-api/#dom-pushencryptionkeyname',
     example: {
       auth: 'hsHpa-Fy-wL3IGTfzOuvYw',
       p256dh: 'BGu9emiaZez5yWSx66VZLVPmYPtGd4FQG9hxoRcaGJ7qDhEwINS3AvbAWn_brMF08ErsqROyClWXsGCNMPY6PJo'

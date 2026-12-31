@@ -44,6 +44,11 @@ export function isPushServiceEndpoint(endpoint: unknown): endpoint is string {
   );
 }
 
+/** The referer of a client app usually ends with a slash or a path, links need the origin only. */
+export function originOf(referer: string | null): string | null {
+  return referer && URL.canParse(referer) ? new URL(referer).origin : null;
+}
+
 export class Notifications {
 
   private subscriptions: StoredDocument<StoredSubscription[]>;

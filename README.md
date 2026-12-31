@@ -7,8 +7,6 @@ The API is fully described via swagger. Explore it [here](https://api5.angular-b
 
 # The book
 
-<!-- [![Book](public/images/angular_auflage3_small.jpg)](https://angular-buch.com/) -->
-
 This backend is used to explain HTTP communication with Angular.  
 Read more about Angular in our book. Visit [angular-buch.com](https://angular-buch.com/) for more information (German only).
 
@@ -53,6 +51,8 @@ npm run typecheck
 npm test
 ```
 
+GitHub Actions runs these checks for every push to `main`. They do not stop the deployment.
+
 
 ## Publish
 
@@ -62,7 +62,7 @@ Cloudflare Pages builds and publishes every push to `main`. Settings of the Page
 | --- | --- |
 | Production branch | `main` |
 | Framework preset | None |
-| Build command | `npm run typecheck && npm test && npm run build` |
+| Build command | `npm run build` |
 | Build output directory | `dist` |
 | Binding for production and preview | D1 database, variable name `DB` |
 

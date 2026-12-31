@@ -3,7 +3,7 @@ import type { Database } from './database.ts';
 import { json, text } from './http.ts';
 import { BookFactory, PLACEHOLDER_IMG_URL } from './model/book-factory.ts';
 import type { Book } from './model/book.ts';
-import { isPushServiceEndpoint, Notifications } from './notifications.ts';
+import { isPushServiceEndpoint, Notifications, originOf } from './notifications.ts';
 import type { OperationDoc } from './openapi.ts';
 
 export interface Platform {
@@ -55,7 +55,7 @@ export const routes: Route[] = [
       tags: ['books'],
       summary: 'Get all books matching the given search term (case insensitive). The properties isbn, title, authors, published, subtitle and description are evaluated for a match.',
       parameters: [{ name: 'searchTerm', type: 'string', description: 'search term (treated case insensitive)' }],
-      responses: { 200: { description: 'List of all books matching the give search term', schema: 'Books' }, 500: ERROR_500 }
+      responses: { 200: { description: 'List of all books matching the given search term', schema: 'Books' }, 500: ERROR_500 }
     },
     handler: async ({ store, params }) => json(await store.getAllBySearch(params.searchTerm))
   },
@@ -131,7 +131,7 @@ export const routes: Route[] = [
     doc: {
       tags: ['books'],
       summary: 'Return whether ISBN exists or not',
-      description: 'This endpoint returns wether a book exists or not after an artificial delay of 2 seconds.',
+      description: 'This endpoint returns whether a book exists or not after an artificial delay of 2 seconds.',
       parameters: [ISBN_PARAM],
       responses: {
         200: { description: 'Returns whether the ISBN exists in the database or not (boolean)' },
@@ -149,7 +149,7 @@ export const routes: Route[] = [
     doc: {
       tags: ['books'],
       summary: 'Update an existing book',
-      description: 'Requires a full book entry, ISBN in query and body must match',
+      description: 'Requires a full book entry, ISBN in path and body must match',
       parameters: [{ ...ISBN_PARAM, description: 'ISBN of the book to update' }],
       requestBody: { name: 'book', description: 'An existing book to update', schema: 'Book' },
       responses: {
@@ -219,7 +219,7 @@ export const routes: Route[] = [
       }
 
       const notifications = new Notifications(platform.db);
-      if (!await notifications.subscribe(body, headers.get('referer'))) {
+      if (!await notifications.subscribe(body, originOf(headers.get('referer')))) {
         return text('Malformed Notification Object', 422);
       }
 

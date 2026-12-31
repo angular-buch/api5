@@ -87,7 +87,9 @@ function toOperation(doc: OperationDoc) {
   operation.responses = Object.fromEntries(Object.entries(doc.responses).map(([status, response]) => {
     const result: Record<string, unknown> = { description: response.description };
     if (response.schema) {
-      result.content = { 'application/json': { schema: schemaRef(response.schema) } };
+      // errors are plain text
+      const type = response.schema === 'RestError' ? 'text/plain' : 'application/json';
+      result.content = { [type]: { schema: schemaRef(response.schema) } };
     }
     if (response.content) {
       result.content = { [response.content]: { schema: { type: 'string', format: 'binary' } } };

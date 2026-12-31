@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { build } from '../scripts/build.ts';
 import { createLocalServer } from '../scripts/serve.ts';
 import { MAX_BOOK_BYTES, MAX_BOOKS } from '../src/books-store.ts';
-import { isPushServiceEndpoint, MAX_SUBSCRIPTIONS } from '../src/notifications.ts';
+import { isPushServiceEndpoint, MAX_SUBSCRIPTIONS, originOf } from '../src/notifications.ts';
 import vapidKeys from '../src/vapid-keys.ts';
 import { decodeBase64Url, encodeBase64Url, encrypt } from '../src/web-push.ts';
 
@@ -223,4 +223,11 @@ test('documents every route in the generated OpenAPI spec', async () => {
     '/books', '/books/search/{searchTerm}', '/books/{isbn}', '/books/{isbn}/check', '/notifications'
   ]);
   assert.deepEqual(spec.components.schemas.Book.required, ['isbn', 'title']);
+});
+
+test('links in push messages start with the origin of the client app', () => {
+  assert.equal(originOf('http://localhost:4200/'), 'http://localhost:4200');
+  assert.equal(originOf('https://example.org/admin?a=1'), 'https://example.org');
+  assert.equal(originOf('nonsense'), null);
+  assert.equal(originOf(null), null);
 });
