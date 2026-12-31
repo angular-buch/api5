@@ -16,15 +16,15 @@
     "start:dev": "node --watch scripts/serve.ts",
     "build": "node scripts/build.ts",
     "typecheck": "tsc",
-    "test": "node --test"
+    "test": "node --test --experimental-test-coverage --test-coverage-exclude=test/** --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100"
   },
   "scarfSettings": {
     "enabled": false
   },
   "devDependencies": {
-    "@types/node": "24.19.2",
-    "swagger-ui-dist": "5.33.1",
-    "typescript": "7.0.2",
+    "@types/node": "24.19.5",
+    "swagger-ui-dist": "5.36.0",
+    "typescript": "7.1.2",
     "zod": "4.6.7"
   }
 }

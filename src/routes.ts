@@ -1,7 +1,7 @@
 import { BooksStore, MAX_BOOK_BYTES } from './books-store.ts';
 import type { Database } from './database.ts';
 import { json, text } from './http.ts';
-import { BookFactory, PLACEHOLDER_IMG_URL } from './model/book-factory.ts';
+import { BookFactory } from './model/book-factory.ts';
 import type { Book } from './model/book.ts';
 import { isPushServiceEndpoint, Notifications, originOf } from './notifications.ts';
 import type { OperationDoc } from './openapi.ts';
@@ -102,7 +102,7 @@ export const routes: Route[] = [
       platform.waitUntil(new Notifications(platform.db).notifySubscribers({
         title: `🆕📕 ${book.title}`,
         body: `ISBN: ${book.isbn}`,
-        icon: book.thumbnailUrl || PLACEHOLDER_IMG_URL,
+        icon: book.thumbnailUrl,
         vibrate: [100, 50, 100],
         data: { book }
       }));

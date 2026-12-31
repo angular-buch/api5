@@ -42,7 +42,7 @@ async function toRequest(req: IncomingMessage): Promise<Request> {
   for await (const chunk of req) {
     chunks.push(chunk);
   }
-  return new Request(new URL(req.url ?? '/', 'http://localhost'), {
+  return new Request(`http://localhost${req.url}`, {
     method: req.method,
     headers: Object.entries(req.headers).map(([name, value]) => [name, String(value)] as [string, string]),
     // a Request cannot carry a body with GET and HEAD
@@ -63,7 +63,8 @@ async function serveFile(url: URL): Promise<Response> {
 }
 
 if (import.meta.main) {
-  const port = Number(process.env.PORT) || 3000;
+  const { PORT = 3000 } = process.env;
+  const port = Number(PORT);
   await build([`http://localhost:${port}`, 'https://api5.angular-buch.com']);
   (await createLocalServer()).listen(port, 'localhost', () => {
     console.log(`BookMonkey 5 API on http://localhost:${port}`);

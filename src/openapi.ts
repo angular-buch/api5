@@ -15,7 +15,6 @@ interface Parameter {
 interface ResponseDoc {
   description: string;
   schema?: SchemaId;
-  content?: string;
 }
 
 export interface OperationDoc {
@@ -90,9 +89,6 @@ function toOperation(doc: OperationDoc) {
       // errors are plain text
       const type = response.schema === 'RestError' ? 'text/plain' : 'application/json';
       result.content = { [type]: { schema: schemaRef(response.schema) } };
-    }
-    if (response.content) {
-      result.content = { [response.content]: { schema: { type: 'string', format: 'binary' } } };
     }
     return [status, result];
   }));

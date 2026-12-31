@@ -31,7 +31,7 @@ const PUSH_SERVICE_HOSTS = [
 // Every new book sends one request per subscription, and Cloudflare allows 50 per call in the free plan.
 // The oldest subscriptions are dropped beyond this limit.
 export const MAX_SUBSCRIPTIONS = 25;
-const MAX_AGE = 7 * 24 * 60 * 60 * 1000;
+export const MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 const MAX_FIELD_LENGTH = 2_000;
 
 export function isPushServiceEndpoint(endpoint: unknown): endpoint is string {

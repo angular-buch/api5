@@ -1,6 +1,9 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { readdir, readFile } from 'node:fs/promises';
+import { request } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
@@ -22,11 +25,11 @@ const pushes: { url: string; headers: Headers }[] = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = String(input instanceof Request ? input.url : input);
-  if (url.startsWith(base)) {
+  if (url.startsWith('http://localhost:')) {
     return realFetch(input, init);
   }
   pushes.push({ url, headers: new Headers(init?.headers) });
-  return new Response(null, { status: url.endsWith('/gone') ? 410 : 201 });
+  return url.endsWith('/gone') ? new Response('gone', { status: 410 }) : new Response(null, { status: 201 });
 };
 
 before(async () => {
@@ -217,6 +220,18 @@ test('refuses new books when the store is full', async () => {
 test('serves start page and Swagger UI', async () => {
   assert.match(await (await fetch(base)).text(), /BookMonkey 5 API/);
   assert.equal((await fetch(`${base}/swagger-ui/`)).status, 200);
+  assert.equal((await fetch(`${base}/swagger-ui/LICENSE`)).headers.get('content-type'), 'application/octet-stream');
+  assert.equal((await fetch(`${base}/images/unknown.png`)).status, 404);
+});
+
+test('the local server survives unusual requests', async () => {
+  const status = (method: string, body?: string) => new Promise((resolve, reject) => {
+    request({ port: new URL(base).port, method, path: '/books', headers: body ? { 'content-length': body.length } : {} },
+      res => { res.resume(); resolve(res.statusCode); }).on('error', reject).end(body);
+  });
+  assert.equal(await status('GET', '{}'), 200);
+  assert.equal(await status('TRACE'), 400);
+  assert.equal((await fetch(`${base}/books`)).status, 200);
 });
 
 test('documents every route in the generated OpenAPI spec', async () => {
@@ -273,4 +288,21 @@ test('a list without a week is replaced by the initial books', async () => {
   const initial = await store.getAll();
   await db.prepare("UPDATE documents SET value = ?").bind('[]').run();
   assert.deepEqual(await store.getAll(), initial);
+});
+
+test('the scripts start the server and build for production', async () => {
+  const PORT = String(20_000 + process.pid % 20_000);
+  // exits regularly, so that the coverage of the process is recorded
+  const exit = 'data:text/javascript,process.on("SIGTERM",()=>process.exit())';
+  const local = spawn(process.execPath, ['--import', exit, 'scripts/serve.ts'], { env: { ...process.env, PORT }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const [output] = await once(local.stdout, 'data');
+  assert.match(String(output), new RegExp(`http://localhost:${PORT}`));
+  const spec = await (await fetch(`http://localhost:${PORT}/swagger.json`)).json();
+  assert.equal(spec.servers[0].url, `http://localhost:${PORT}`);
+  local.kill();
+  await once(local, 'exit');
+
+  const [code] = await once(spawn(process.execPath, ['scripts/build.ts'], { stdio: 'inherit' }), 'exit');
+  assert.equal(code, 0);
+  assert.equal(JSON.parse(await readFile('dist/swagger.json', 'utf8')).servers.length, 1);
 });
