@@ -4,6 +4,7 @@ import type { Book } from './model/book.ts';
 import { BookFactory } from './model/book-factory.ts';
 import { SomeBooks } from './model/some-books.ts';
 import type { BookWithSecureInfo } from './model/some-books.ts';
+import { currentWeek } from './week.ts';
 
 // All books together have to fit into one database row (2 MB).
 export const MAX_BOOKS = 200;
@@ -28,19 +29,27 @@ function stripSecurePrefix(title: string): string {
   return title.startsWith(SECURE_PREFIX) ? title.slice(SECURE_PREFIX.length) : title;
 }
 
+interface BookList {
+  week: string;
+  books: BookWithSecureInfo[];
+}
+
+/** The first access in a new week brings back the initial books, so that nothing stays forever. */
 export class BooksStore {
 
-  private books: StoredDocument<BookWithSecureInfo[]>;
+  private list: StoredDocument<BookList>;
   private authorized: boolean;
 
   /** Only authorized requests see the "secure" books. The books they create are secure, too. */
   constructor(db: Database, authorized: boolean) {
-    this.books = new StoredDocument(db, 'books', () => SomeBooks.getAll());
+    this.list = new StoredDocument<BookList>(db, 'books',
+      () => ({ week: currentWeek(), books: SomeBooks.getAll() }),
+      ({ week }) => week !== currentWeek());
     this.authorized = authorized;
   }
 
   async getAll(): Promise<Book[]> {
-    const books = await this.books.get();
+    const { books } = await this.list.get();
     const secureBooks = this.authorized
       ? sortBooks(books.filter(book => book.secure)).map(book => ({ ...book, title: SECURE_PREFIX + book.title }))
       : [];
@@ -69,14 +78,14 @@ export class BooksStore {
   /** Secure books are checked, too. */
   async isbnExists(isbn: string): Promise<boolean> {
     const cleanIsbn = BookFactory.normalizeIsbn(isbn);
-    return (await this.books.get()).some(book => book.isbn === cleanIsbn);
+    return (await this.list.get()).books.some(book => book.isbn === cleanIsbn);
   }
 
   /** "isbn" is the value from the request: it decides whether the book exists. */
   async create(isbn: string, book: Book): Promise<'created' | 'exists' | 'full'> {
     const cleanIsbn = BookFactory.normalizeIsbn(isbn);
     let result: 'created' | 'exists' | 'full' = 'created';
-    await this.books.change(books => {
+    await this.change(books => {
       result = books.some(b => b.isbn === cleanIsbn) ? 'exists' : books.length >= MAX_BOOKS ? 'full' : 'created';
       return result === 'created'
         ? [...books, { ...book, title: stripSecurePrefix(book.title), secure: this.authorized }]
@@ -86,20 +95,27 @@ export class BooksStore {
   }
 
   async update(book: Book): Promise<void> {
-    await this.books.change(books => books.some(b => b.isbn === book.isbn)
+    await this.change(books => books.some(b => b.isbn === book.isbn)
       ? books.map(b => b.isbn === book.isbn ? { ...book, title: stripSecurePrefix(book.title), secure: b.secure } : b)
       : null);
   }
 
   async delete(isbn: string): Promise<void> {
     const cleanIsbn = BookFactory.normalizeIsbn(isbn);
-    await this.books.change(books => {
+    await this.change(books => {
       const others = books.filter(book => book.isbn !== cleanIsbn);
       return others.length < books.length ? others : null;
     });
   }
 
   reset(): Promise<void> {
-    return this.books.reset();
+    return this.list.reset();
+  }
+
+  private async change(apply: (books: BookWithSecureInfo[]) => BookWithSecureInfo[] | null): Promise<void> {
+    await this.list.change(({ week, books }) => {
+      const changed = apply(books);
+      return changed && { week, books: changed };
+    });
   }
 }

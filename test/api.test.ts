@@ -5,8 +5,11 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { build } from '../scripts/build.ts';
+import { createLocalDatabase } from '../scripts/local-database.ts';
 import { createLocalServer } from '../scripts/serve.ts';
-import { MAX_BOOK_BYTES, MAX_BOOKS } from '../src/books-store.ts';
+import { BooksStore, MAX_BOOK_BYTES, MAX_BOOKS } from '../src/books-store.ts';
+import { BookFactory } from '../src/model/book-factory.ts';
+import { currentWeek } from '../src/week.ts';
 import { isPushServiceEndpoint, MAX_SUBSCRIPTIONS, originOf } from '../src/notifications.ts';
 import vapidKeys from '../src/vapid-keys.ts';
 import { decodeBase64Url, encodeBase64Url, encrypt } from '../src/web-push.ts';
@@ -230,4 +233,44 @@ test('links in push messages start with the origin of the client app', () => {
   assert.equal(originOf('https://example.org/admin?a=1'), 'https://example.org');
   assert.equal(originOf('nonsense'), null);
   assert.equal(originOf(null), null);
+});
+
+test('the week begins on Sunday at midnight, German time', t => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const weekAt = (time: string) => {
+    t.mock.timers.setTime(Date.parse(time));
+    return currentWeek();
+  };
+  assert.equal(weekAt('2027-01-02T22:59:59Z'), '2026-12-27');
+  assert.equal(weekAt('2027-01-02T23:00:00Z'), '2027-01-03');
+  assert.equal(weekAt('2027-01-09T22:59:59Z'), '2027-01-03');
+  // daylight saving time
+  assert.equal(weekAt('2027-07-03T21:59:59Z'), '2027-06-27');
+  assert.equal(weekAt('2027-07-03T22:00:00Z'), '2027-07-04');
+});
+
+test('a new week brings back the initial books once', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-02T22:00:00Z') });
+  const store = new BooksStore(createLocalDatabase(), false);
+  const isbns = async () => (await store.getAll()).map(b => b.isbn).sort();
+  const book = (isbn: string) => BookFactory.fromJson({ isbn, title: 'Test' });
+  const initial = await isbns();
+  await store.create('1', book('1'));
+  await store.delete(initial[0]);
+
+  t.mock.timers.setTime(Date.parse('2027-01-02T22:59:59Z'));
+  assert.deepEqual(await isbns(), [...initial.slice(1), '1'].sort());
+
+  // the first requests of the new week arrive at the same time, none of the new books gets lost
+  t.mock.timers.setTime(Date.parse('2027-01-02T23:00:00Z'));
+  await Promise.all(['2', '3', '4', '5'].map(isbn => store.create(isbn, book(isbn))));
+  assert.deepEqual(await isbns(), [...initial, '2', '3', '4', '5'].sort());
+});
+
+test('a list without a week is replaced by the initial books', async () => {
+  const db = createLocalDatabase();
+  const store = new BooksStore(db, false);
+  const initial = await store.getAll();
+  await db.prepare("UPDATE documents SET value = ?").bind('[]').run();
+  assert.deepEqual(await store.getAll(), initial);
 });

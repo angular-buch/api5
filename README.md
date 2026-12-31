@@ -36,7 +36,7 @@ For development with automatic restart on changes, use `npm run start:dev`.
 - `public/`, the OpenAPI document and Swagger UI are static files.
 - The books and the push subscriptions live in a Cloudflare D1 database, as one JSON document each. The list holds at most 200 books. The first access to an empty database creates the table and fills in the initial books.
 
-`DELETE /books` brings back the initial book list. This is also necessary after a change to `src/model/some-books.ts`, because a deployment does not touch the database.
+The initial book list comes back every week: the first request after Sunday, 0:00 (German time) resets it, no cron job is involved. `DELETE /books` does the same at any time. This is also necessary after a change to `src/model/some-books.ts`, because a deployment does not touch the database.
 
 
 ## OpenAPI

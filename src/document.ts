@@ -13,36 +13,35 @@ interface Row {
 /**
  * A JSON document in a single database row, so every access reads and writes a single row (D1 limits it to 2 MB).
  * The version makes sure that simultaneous changes do not overwrite each other.
+ * An outdated value is replaced by the initial one with the next access.
  */
 export class StoredDocument<T> {
 
   private db: Database;
   private name: string;
   private initial: () => T;
+  private isOutdated: (value: T) => boolean;
 
-  constructor(db: Database, name: string, initial: () => T) {
+  constructor(db: Database, name: string, initial: () => T, isOutdated: (value: T) => boolean = () => false) {
     this.db = db;
     this.name = name;
     this.initial = initial;
+    this.isOutdated = isOutdated;
   }
 
   async get(): Promise<T> {
-    return JSON.parse((await this.load()).value);
+    return (await this.load()).value;
   }
 
   /** Applies the change to the current value. A change that returns null leaves the value as it is (result: false). */
   async change(apply: (value: T) => T | null): Promise<boolean> {
     for (let i = 0; i < MAX_TRIES; i++) {
       const { version, value } = await this.load();
-      const changed = apply(JSON.parse(value));
+      const changed = apply(value);
       if (changed === null) {
         return false;
       }
-      const { meta } = await this.db
-        .prepare('UPDATE documents SET version = version + 1, value = ? WHERE name = ? AND version = ?')
-        .bind(JSON.stringify(changed), this.name, version)
-        .run();
-      if (meta.changes > 0) {
+      if (await this.replace(version, changed)) {
         return true;
       }
     }
@@ -53,8 +52,29 @@ export class StoredDocument<T> {
     await this.write('ON CONFLICT (name) DO UPDATE SET version = version + 1, value = excluded.value');
   }
 
+  private async load(): Promise<{ version: number; value: T }> {
+    const { version, value } = await this.loadRow();
+    const parsed: T = JSON.parse(value);
+    if (!this.isOutdated(parsed)) {
+      return { version, value: parsed };
+    }
+    // of simultaneous requests only one succeeds, so that it cannot undo a change made just now
+    await this.replace(version, this.initial());
+    const current = await this.loadRow();
+    return { version: current.version, value: JSON.parse(current.value) };
+  }
+
+  /** Returns false when the value was changed in the meantime. */
+  private async replace(version: number, value: T): Promise<boolean> {
+    const { meta } = await this.db
+      .prepare('UPDATE documents SET version = version + 1, value = ? WHERE name = ? AND version = ?')
+      .bind(JSON.stringify(value), this.name, version)
+      .run();
+    return meta.changes > 0;
+  }
+
   /** A new database is empty: the first access creates the table and the initial value. */
-  private async load(): Promise<Row> {
+  private async loadRow(): Promise<Row> {
     let row = await this.select();
     if (!row) {
       await this.write('ON CONFLICT DO NOTHING');
