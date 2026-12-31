@@ -1,5 +1,5 @@
 {
   "version": 1,
   "include": ["/*"],
-  "exclude": ["/", "/favicon.ico", "/style.css", "/images/*", "/swagger.json", "/swagger-ui", "/swagger-ui/*"]
+  "exclude": ["/", "/favicon.ico", "/robots.txt", "/style.css", "/images/*", "/swagger.json", "/swagger-ui", "/swagger-ui/*"]
 }

@@ -313,3 +313,9 @@ test('the scripts start the server and build for production', async () => {
   assert.equal(code, 0);
   assert.equal(JSON.parse(await readFile('dist/swagger.json', 'utf8')).servers.length, 1);
 });
+
+test('robots.txt keeps crawlers away', async () => {
+  const res = await fetch(`${base}/robots.txt`);
+  assert.equal(res.headers.get('content-type'), 'text/plain');
+  assert.equal(await res.text(), 'User-agent: *\nDisallow: /\n');
+});

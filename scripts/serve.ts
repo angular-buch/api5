@@ -11,7 +11,7 @@ const DIST = path.join(import.meta.dirname, '..', 'dist');
 
 const TYPES: Record<string, string> = {
   '.css': 'text/css', '.html': 'text/html; charset=utf-8', '.ico': 'image/x-icon', '.jpg': 'image/jpeg',
-  '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml'
+  '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain'
 };
 
 /** Serves the API like Cloudflare Pages does: _routes.json decides between the function and the static files. */
