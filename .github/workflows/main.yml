@@ -1,4 +1,4 @@
-name: Test and publish API
+name: Test API
 
 on:
   push:
@@ -6,16 +6,11 @@ on:
   pull_request:
     branches: [ main ]
 
-# one run at a time, so that two pushes do not race for the tag "latest"
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-
 jobs:
-  test-and-publish:
+  test:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,16 +25,3 @@ jobs:
     - run: npm ci
     - run: npm run typecheck
     - run: npm test
-
-    # Koyeb runs this public image. The workflow token does not expire, no further credentials are needed.
-    - name: Publish image to ghcr.io/angular-buch/api5
-      if: ${{ github.event_name == 'push' }}
-      env:
-        GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        IMAGE: ghcr.io/angular-buch/api5
-      run: |
-        echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-        docker build --label "org.opencontainers.image.source=https://github.com/angular-buch/api5" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
-        docker run -d --name api -e PORT=8000 -p 127.0.0.1:8000:8000 "$IMAGE:$GITHUB_SHA"
-        curl -fsS -o /dev/null --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:8000/books
-        docker push --all-tags "$IMAGE"

@@ -3,7 +3,7 @@ import { z } from 'zod';
 // Documentation only: requests are not validated against these schemas, the BookFactory stays lenient.
 export const schemas = z.registry<{ id: string }>();
 
-export const BookSchema = z.object({
+const BookSchema = z.object({
   isbn: z.string().meta({
     example: '9783864907791',
     description: 'ISBN which is used as identifier - only numbers are allowed (no hyphens)'
@@ -26,7 +26,7 @@ export const BookSchema = z.object({
   thumbnailUrl: z.string().optional().meta({ description: 'Thumbnail Image URL of the book' })
 }).meta({ description: 'The main entity of this API' });
 
-export const NotificationSchema = z.object({
+const NotificationSchema = z.object({
   endpoint: z.string().meta({
     example: 'https://fcm.googleapis.com/fcm/send/cd8hmcY5ais:APA91bFWhjIBUCcArB8u95YUN-BkEvj8NA52BcvzDeeilQL5wB1RwWy-ki_ZDONyL8jPjsGBHM-efuEqj5KDLfUwQRtIMjLx-2L5RwS45_oESHtaJr9k-WxfHr_jJEnX-Qt8McNhw1dN',
     description: 'A USVString as defined here https://heycam.github.io/webidl/#idl-USVString'
@@ -44,7 +44,7 @@ export const NotificationSchema = z.object({
   })
 }).meta({ description: 'A notifications subscription object (PushSubscriptionJSON), see: https://www.w3.org/TR/push-api/#dom-pushsubscriptionjson' });
 
-export const RestErrorSchema = z.string().meta({ description: 'simple string describing the issue' });
+const RestErrorSchema = z.string().meta({ description: 'simple string describing the issue' });
 
 schemas.add(BookSchema, { id: 'Book' });
 schemas.add(NotificationSchema, { id: 'Notification' });

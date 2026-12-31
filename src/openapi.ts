@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import type { RequestHandler, Router } from 'express';
 
+import { routes } from './routes.ts';
 import { schemas } from './schemas.ts';
 
-type Method = 'get' | 'post' | 'put' | 'delete';
-type Handler = RequestHandler<Record<string, string>>;
+/** The id of a schema in schemas.ts, "Books" is the list of them. */
+type SchemaId = 'Book' | 'Books' | 'Notification' | 'RestError';
 
 interface Parameter {
   name: string;
@@ -14,7 +14,7 @@ interface Parameter {
 
 interface ResponseDoc {
   description: string;
-  schema?: z.ZodType | { title: string; arrayOf: z.ZodType };
+  schema?: SchemaId;
   content?: string;
 }
 
@@ -23,64 +23,43 @@ export interface OperationDoc {
   summary: string;
   description?: string;
   parameters?: Parameter[];
-  requestBody?: { name: string; description: string; schema: z.ZodType };
+  requestBody?: { name: string; description: string; schema: SchemaId };
   responses: Record<string, ResponseDoc>;
   security?: Record<string, string[]>[];
 }
 
-export interface DocumentInfo {
-  info: { version: string; title: string; description: string };
-  tags: { name: string; description: string }[];
-  securitySchemes: Record<string, unknown>;
-}
-
-/**
- * Collects the documented operations while the routes are registered, so that routes and
- * OpenAPI paths are always the same.
- */
-export class OpenApiDocument {
-  private paths: Record<string, Partial<Record<Method, OperationDoc>>> = {};
-  private documentInfo: DocumentInfo;
-
-  constructor(documentInfo: DocumentInfo) {
-    this.documentInfo = documentInfo;
+/** The OpenAPI document, generated from the routes and the schemas. */
+export function createOpenApiDocument(servers: string[]) {
+  const paths: Record<string, Record<string, unknown>> = {};
+  for (const { path, method, doc } of routes) {
+    (paths[path] ??= {})[method] = toOperation(doc);
   }
 
-  /**
-   * Registers a handler on the router (mounted at basePath) and documents it.
-   * Paths use OpenAPI syntax ("/{isbn}"); "" is the mount point itself.
-   */
-  route(router: Router, basePath: string, method: Method, path: string, doc: OperationDoc | null, handler: Handler) {
-    router[method](toExpressPath(path) || '/', handler);
-    if (doc) {
-      this.document(basePath + path, method, doc);
+  return {
+    openapi: '3.0.3',
+    info: {
+      version: '0.1.0',
+      title: 'BookMonkey 5 API',
+      description: '**DEMO**\n\nThis is a demo backend for serving books. Anyone can change the books or reset them to the initial state.'
+    },
+    servers: servers.map(url => ({ url })),
+    tags: [
+      { name: 'books', description: 'BookMonkey 5 books' },
+      { name: 'notifications', description: 'Subscribe to BookMonkey Notifications' }
+    ],
+    paths,
+    components: {
+      securitySchemes: {
+        ApiKeyAuth: {
+          type: 'apiKey',
+          in: 'header',
+          name: 'Authorization',
+          description: '**Use `Bearer 1234567890` as value!**'
+        }
+      },
+      schemas: componentSchemas()
     }
-  }
-
-  document(path: string, method: Method, doc: OperationDoc) {
-    (this.paths[path] ??= {})[method] = doc;
-  }
-
-  toJSON(servers: string[]) {
-    return {
-      openapi: '3.0.3',
-      info: this.documentInfo.info,
-      servers: servers.map(url => ({ url })),
-      tags: this.documentInfo.tags,
-      paths: Object.fromEntries(Object.entries(this.paths).map(([path, operations]) => [
-        path,
-        Object.fromEntries(Object.entries(operations).map(([method, doc]) => [method, toOperation(doc)]))
-      ])),
-      components: {
-        securitySchemes: this.documentInfo.securitySchemes,
-        schemas: componentSchemas()
-      }
-    };
-  }
-}
-
-function toExpressPath(path: string) {
-  return path.replace(/\{(\w+)\}/g, ':$1');
+  };
 }
 
 function toOperation(doc: OperationDoc) {
@@ -108,7 +87,7 @@ function toOperation(doc: OperationDoc) {
   operation.responses = Object.fromEntries(Object.entries(doc.responses).map(([status, response]) => {
     const result: Record<string, unknown> = { description: response.description };
     if (response.schema) {
-      result.content = { 'application/json': { schema: responseSchema(response.schema) } };
+      result.content = { 'application/json': { schema: schemaRef(response.schema) } };
     }
     if (response.content) {
       result.content = { [response.content]: { schema: { type: 'string', format: 'binary' } } };
@@ -121,19 +100,10 @@ function toOperation(doc: OperationDoc) {
   return operation;
 }
 
-function responseSchema(schema: NonNullable<ResponseDoc['schema']>) {
-  if ('arrayOf' in schema) {
-    return { title: schema.title, type: 'array', items: schemaRef(schema.arrayOf) };
-  }
-  return schemaRef(schema);
-}
-
-function schemaRef(schema: z.ZodType) {
-  const id = schemas.get(schema)?.id;
-  if (!id) {
-    throw new Error('Schema is not registered in schemas.ts');
-  }
-  return { $ref: `#/components/schemas/${id}` };
+function schemaRef(id: SchemaId) {
+  return id === 'Books'
+    ? { title: 'Books', type: 'array', items: { $ref: '#/components/schemas/Book' } }
+    : { $ref: `#/components/schemas/${id}` };
 }
 
 function componentSchemas() {

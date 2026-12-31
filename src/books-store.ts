@@ -1,147 +1,105 @@
+import type { Database } from './database.ts';
+import { StoredDocument } from './document.ts';
 import type { Book } from './model/book.ts';
 import { BookFactory } from './model/book-factory.ts';
 import { SomeBooks } from './model/some-books.ts';
 import type { BookWithSecureInfo } from './model/some-books.ts';
+
+// All books together have to fit into one database row (2 MB).
+export const MAX_BOOKS = 200;
+export const MAX_BOOK_BYTES = 9_000;
+
+const SECURE_PREFIX = '[SECURE] ';
 
 // "Angular 4. Auflage" should always be on top, all other books are sorted by title
 function sortKey(book: Book): string {
   return book.isbn === '9783864909467' ? '00000000' : book.title;
 }
 
-// Upper bound for the in-memory store, so that nobody can fill up the server's memory.
-export const MAX_BOOKS = 1000;
+function sortBooks<T extends Book>(books: T[]): T[] {
+  return [...books].sort((a, b) => {
+    const keyA = sortKey(a);
+    const keyB = sortKey(b);
+    return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
+  });
+}
+
+function stripSecurePrefix(title: string): string {
+  return title.startsWith(SECURE_PREFIX) ? title.slice(SECURE_PREFIX.length) : title;
+}
 
 export class BooksStore {
 
-  // will exist as long as the service runs
-  private booksCache: BookWithSecureInfo[] = [];
-  private isSecure = false;
+  private books: StoredDocument<BookWithSecureInfo[]>;
+  private authorized: boolean;
 
-  private securePrefix = '[SECURE] ';
-
-  constructor() {
-    this.populateCache();
+  /** Only authorized requests see the "secure" books. The books they create are secure, too. */
+  constructor(db: Database, authorized: boolean) {
+    this.books = new StoredDocument(db, 'books', () => SomeBooks.getAll());
+    this.authorized = authorized;
   }
 
-  get books(): Book[] {
-    let books = this.onlyPublicBooks(this.booksCache);
-    if (this.isSecure) {
-      books = [...this.onlySecureBooks(this.booksCache), ...books];
-    }
-
-    return this.removeSecureInfo(books);
+  async getAll(): Promise<Book[]> {
+    const books = await this.books.get();
+    const secureBooks = this.authorized
+      ? sortBooks(books.filter(book => book.secure)).map(book => ({ ...book, title: SECURE_PREFIX + book.title }))
+      : [];
+    return [...secureBooks, ...sortBooks(books.filter(book => !book.secure))].map(({ secure, ...book }) => book);
   }
 
-  private sortBooks<T extends Book>(books: T[]): T[] {
-    return [...books].sort((a, b) => {
-      const keyA = sortKey(a);
-      const keyB = sortKey(b);
-      return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
-    });
-  }
-
-  private addSecureTitle(books: BookWithSecureInfo[]): BookWithSecureInfo[] {
-    return books.map(book => {
-      const title = book.secure ? this.securePrefix + book.title : book.title;
-      return { ...book, title };
-    });
-  }
-
-  private removeSecureInfo(books: BookWithSecureInfo[]): Book[] {
-    return books.map(book => {
-      const { secure, ...rest } = book;
-      return rest;
-    })
-  }
-
-  private onlyPublicBooks(books: BookWithSecureInfo[]): BookWithSecureInfo[] {
-    return this.sortBooks(books.filter(book => !book.secure));
-  }
-
-  private onlySecureBooks(books: BookWithSecureInfo[]): BookWithSecureInfo[] {
-    return this.addSecureTitle(this.sortBooks(books.filter(book => book.secure)));
-  }
-
-  setSecure(isSecure = false) {
-    this.isSecure = isSecure;
-  }
-
-  getAll(): Book[] {
-    return this.books;
-  };
-
-  getAllBySearch(searchTerm: string): Book[] {
+  async getAllBySearch(searchTerm: string): Promise<Book[]> {
     searchTerm = searchTerm.toLowerCase();
-    const containsSearchTerm = (checked?: string) => !!checked && ~checked.toLowerCase().indexOf(searchTerm);
+    const containsSearchTerm = (checked?: string) => !!checked && checked.toLowerCase().includes(searchTerm);
 
-    return this.books
-      .filter(b =>
-        !!(
-          containsSearchTerm(b.isbn) ||
-          containsSearchTerm(b.title) ||
-          b.authors.some(containsSearchTerm) ||
-          containsSearchTerm(b.published) ||
-          containsSearchTerm(b.subtitle) ||
-          containsSearchTerm(b.description))
-        )
-  };
+    return (await this.getAll()).filter(b =>
+      containsSearchTerm(b.isbn) ||
+      containsSearchTerm(b.title) ||
+      b.authors.some(containsSearchTerm) ||
+      containsSearchTerm(b.published) ||
+      containsSearchTerm(b.subtitle) ||
+      containsSearchTerm(b.description)
+    );
+  }
 
-  getByIsbn(isbn: string): Book | undefined {
+  async getByIsbn(isbn: string): Promise<Book | undefined> {
     const cleanIsbn = BookFactory.normalizeIsbn(isbn);
-    return this.books.find(book => book.isbn === cleanIsbn);
-  };
-
-  isbnExists(isbn: string): boolean {
-    isbn = BookFactory.normalizeIsbn(isbn);
-
-    // search in full cache so that secure books are checked, too
-    const book = this.booksCache.find(book => book.isbn === isbn);
-    return !!book;
+    return (await this.getAll()).find(book => book.isbn === cleanIsbn);
   }
 
-  isFull() {
-    return this.booksCache.length >= MAX_BOOKS;
+  /** Secure books are checked, too. */
+  async isbnExists(isbn: string): Promise<boolean> {
+    const cleanIsbn = BookFactory.normalizeIsbn(isbn);
+    return (await this.books.get()).some(book => book.isbn === cleanIsbn);
   }
 
-  create(book: Book) {
-    const newBook: BookWithSecureInfo = {
-      ...book,
-      title: this.stripSecurePrefix(book.title),
-      secure: this.isSecure
-    };
-    this.booksCache = [...this.booksCache, newBook];
-  };
-
-  update(book: Book) {
-    const oldBook = this.booksCache.find(b => b.isbn === book.isbn);
-    if (!oldBook) { return; }
-    const newBook: BookWithSecureInfo = {
-      ...book,
-      title: this.stripSecurePrefix(book.title),
-      secure: oldBook.secure
-    };
-
-    this.booksCache = this.booksCache.map(b => (b.isbn === book.isbn) ? newBook : b);
-  };
-
-  delete(isbn: string) {
-    isbn = BookFactory.normalizeIsbn(isbn);
-    this.booksCache = this.booksCache.filter(book => book.isbn !== isbn);
-  };
-
-  private populateCache() {
-    this.booksCache = SomeBooks.getAll();
+  /** "isbn" is the value from the request: it decides whether the book exists. */
+  async create(isbn: string, book: Book): Promise<'created' | 'exists' | 'full'> {
+    const cleanIsbn = BookFactory.normalizeIsbn(isbn);
+    let result: 'created' | 'exists' | 'full' = 'created';
+    await this.books.change(books => {
+      result = books.some(b => b.isbn === cleanIsbn) ? 'exists' : books.length >= MAX_BOOKS ? 'full' : 'created';
+      return result === 'created'
+        ? [...books, { ...book, title: stripSecurePrefix(book.title), secure: this.authorized }]
+        : null;
+    });
+    return result;
   }
 
-  private stripSecurePrefix(title: string): string {
-    if (title.startsWith(this.securePrefix)) {
-      return title.slice(this.securePrefix.length);
-    } else {
-      return title;
-    }
+  async update(book: Book): Promise<void> {
+    await this.books.change(books => books.some(b => b.isbn === book.isbn)
+      ? books.map(b => b.isbn === book.isbn ? { ...book, title: stripSecurePrefix(book.title), secure: b.secure } : b)
+      : null);
   }
 
-  reset() {
-    this.populateCache();
-  };
+  async delete(isbn: string): Promise<void> {
+    const cleanIsbn = BookFactory.normalizeIsbn(isbn);
+    await this.books.change(books => {
+      const others = books.filter(book => book.isbn !== cleanIsbn);
+      return others.length < books.length ? others : null;
+    });
+  }
+
+  reset(): Promise<void> {
+    return this.books.reset();
+  }
 }

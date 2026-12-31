@@ -26,15 +26,24 @@ npm start
 ```
 
 Open __http://localhost:3000/__ in your browser.
-All data lives in memory: a restart (or `DELETE /books`) brings back the initial book list.
+The local server uses an SQLite database in memory: a restart (or `DELETE /books`) brings back the initial book list.
 
-Node.js 24 runs the TypeScript sources directly, there is no build step.
+Node.js 24 runs the TypeScript sources directly. `npm run build` writes the static files to `dist/`.
 For development with automatic restart on changes, use `npm run start:dev`.
+
+
+## Structure
+
+- `functions/` and `src/` answer `/books`, `/notifications` and all unknown paths. `public/_routes.json` excludes the static files, so a new static path has to be added there.
+- `public/`, the OpenAPI document and Swagger UI are static files.
+- The books and the push subscriptions live in a Cloudflare D1 database, as one JSON document each. The list holds at most 200 books. The first access to an empty database creates the table and fills in the initial books.
+
+`DELETE /books` brings back the initial book list. This is also necessary after a change to `src/model/some-books.ts`, because a deployment does not touch the database.
 
 
 ## OpenAPI
 
-The specification at [/swagger.json](https://api5.angular-buch.com/swagger.json) is generated from the code: every route is registered together with its documentation (`src/openapi.ts`), the models are zod schemas (`src/schemas.ts`). The schemas only describe the API, requests are not validated against them.
+The specification at [/swagger.json](https://api5.angular-buch.com/swagger.json) is generated from the code: every route contains its documentation (`src/routes.ts`), the models are zod schemas (`src/schemas.ts`). The schemas only describe the API, requests are not validated against them.
 
 
 ## Checks
@@ -44,13 +53,18 @@ npm run typecheck
 npm test
 ```
 
-Pushes to `main` run these checks, build the image from the `Dockerfile` and publish it to `ghcr.io/angular-buch/api5`. Koyeb runs the tag `latest` and picks up a new image with the next redeploy.
 
-The image also runs locally:
+## Publish
 
-```
-docker run --rm -e PORT=3000 -p 3000:3000 ghcr.io/angular-buch/api5
-```
+Cloudflare Pages builds and publishes every push to `main`. Settings of the Pages project:
+
+| Setting | Value |
+| --- | --- |
+| Production branch | `main` |
+| Framework preset | None |
+| Build command | `npm run typecheck && npm test && npm run build` |
+| Build output directory | `dist` |
+| Binding for production and preview | D1 database, variable name `DB` |
 
 # License
 
